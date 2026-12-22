@@ -1,0 +1,118 @@
+name: Update TODO README
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-readme:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout dev
+        uses: actions/checkout@v4
+        with:
+          ref: dev
+          persist-credentials: true
+
+      - name: Update TODO section
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          readme = Path('README.md')
+          text = readme.read_text(encoding='utf-8')
+          title = '### 📝 Complete TODO List'
+          start = text.index(title)
+          section_end = text.find('\n## ', start + len(title))
+          if section_end == -1:
+              section_end = len(text)
+
+          prefix = text[:start]
+          section = text[start:section_end]
+          suffix = text[section_end:]
+
+          remove = {
+              ('luffy/deepscaler/utils.py', 45),
+              ('luffy/deepscaler/utils.py', 46),
+              ('luffy/deepscaler/utils.py', 47),
+              ('luffy/deepscaler/utils.py', 48),
+              ('luffy/deepscaler/utils.py', 49),
+              ('luffy/verl/verl/protocol.py', 114),
+              ('luffy/verl/verl/protocol.py', 115),
+              ('luffy/verl/verl/protocol.py', 116),
+              ('luffy/verl/verl/protocol.py', 131),
+              ('luffy/verl/verl/protocol.py', 132),
+              ('luffy/verl/verl/protocol.py', 134),
+          }
+
+          renumber = {
+              ('luffy/deepscaler/utils.py', 50): 45,
+              ('luffy/deepscaler/utils.py', 51): 46,
+              ('luffy/deepscaler/utils.py', 52): 47,
+              ('luffy/deepscaler/utils.py', 88): 107,
+              ('luffy/deepscaler/utils.py', 89): 108,
+              ('luffy/deepscaler/utils.py', 90): 109,
+              ('luffy/deepscaler/utils.py', 91): 110,
+              ('luffy/deepscaler/utils.py', 92): 111,
+              ('luffy/deepscaler/utils.py', 93): 112,
+              ('luffy/deepscaler/utils.py', 94): 113,
+              ('luffy/deepscaler/utils.py', 95): 114,
+              ('luffy/verl/verl/protocol.py', 117): 114,
+              ('luffy/verl/verl/protocol.py', 118): 115,
+              ('luffy/verl/verl/protocol.py', 133): 136,
+              ('luffy/verl/verl/protocol.py', 135): 137,
+              ('luffy/verl/verl/protocol.py', 156): 169,
+              ('luffy/verl/verl/protocol.py', 252): 265,
+              ('luffy/verl/verl/protocol.py', 338): 351,
+          }
+
+          entry_re = re.compile(r'^- \[ \] \*\*(?P<path>[^*]+):(?P<line>\d+)\*\* - (?P<desc>.*)$')
+          matched = set()
+          output = []
+
+          for raw in section.splitlines(keepends=True):
+              ending = '\n' if raw.endswith('\n') else ''
+              line = raw[:-1] if ending else raw
+              match = entry_re.match(line)
+              if match:
+                  key = (match.group('path'), int(match.group('line')))
+                  if key in remove:
+                      matched.add(key)
+                      continue
+                  if key in renumber:
+                      new_line = re.sub(
+                          r'^(- \[ \] \*\*[^*]+:)\d+(\*\* - )',
+                          lambda m: m.group(1) + str(renumber[key]) + m.group(2),
+                          line,
+                      )
+                      matched.add(key)
+                      output.append(new_line + ending)
+                      continue
+              output.append(raw)
+
+          expected = set(remove) | set(renumber)
+          missing = expected - matched
+          if missing:
+              raise SystemExit(f'Missing expected TODO entries: {sorted(missing)}')
+
+          new_section = ''.join(output)
+          if title not in new_section:
+              raise SystemExit('TODO section title was changed')
+
+          readme.write_text(prefix + new_section + suffix, encoding='utf-8')
+          print(f'Processed {len(matched)} entries: removed {len(remove)}, renumbered {len(renumber)}.')
+
+      - name: Commit README update
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md
+          if git diff --cached --quiet; then
+            echo "No README changes were produced"
+            exit 1
+          fi
+          git commit -m "docs: update TODO list after dev implementation"
+          git push origin dev
